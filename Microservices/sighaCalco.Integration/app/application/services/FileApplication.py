@@ -3,10 +3,10 @@ from app.application.interfaces.IFileApplication import IFileApplication
 from app.domain.dtos.OnlyOfficeDto import OnlyOfficeConfigDto
 from app.infrastructure.excel.ExcelReader import ExcelReader
 from app.infrastructure.storage.Master import Master
+from app.infrastructure.config import settings
 from datetime import date, datetime, timedelta
 from pathlib import Path
 import jwt
-import os
 
 class FileApplication(IFileApplication):
 
@@ -39,9 +39,9 @@ class FileApplication(IFileApplication):
 
         self.master.saveLatest(content)
 
-        integrationPublicUrl = os.getenv("INTEGRATION_PUBLIC_URL", "http://host.docker.internal:8002")
-        onlyofficePublicUrl = os.getenv("ONLYOFFICE_PUBLIC_URL", "http://127.0.0.1:8085")
-        jwtSecret = os.getenv("ONLYOFFICE_JWT_SECRET", "sighacalco_onlyoffice_secret_2026")
+        integrationPublicUrl = settings.INTEGRATION_PUBLIC_URL
+        onlyofficePublicUrl = settings.ONLYOFFICE_PUBLIC_URL
+        jwtSecret = settings.ONLYOFFICE_JWT_SECRET
 
         config = {
             "documentType": "cell",
@@ -79,7 +79,7 @@ class FileApplication(IFileApplication):
         return OnlyOfficeConfigDto(documentServerUrl=onlyofficePublicUrl, config=config,)
     
     def _cleanupOldGeneratedExcels(self) -> None:
-        retentionDays = 7
+        retentionDays = settings.GENERATED_FILES_RETENTION_DAYS
 
         generatedFolder = Path(__file__).resolve().parents[3] / "generated" / "sinergy"
 

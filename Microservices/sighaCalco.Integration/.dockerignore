@@ -42,3 +42,7 @@ docker-compose*.yml
 .ruff_cache
 
 README.md
+
+# Persistent application data
+generated/
+master/

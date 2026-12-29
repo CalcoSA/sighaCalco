@@ -2,6 +2,7 @@ from app.domain.dtos.MenuOptionDto import ( MenuOptionCreateDto, MenuOptionUpdat
 from app.infrastructure.repositories.MenuOptionRepository import MenuOptionRepository
 from app.application.interfaces.IMenuOptionApplication import IMenuOptionApplication
 from app.application.services.MenuOptionApplication import MenuOptionApplication
+from app.api.dependencies.authDependency import getCurrentPayload
 from app.infrastructure.logging.loggerConfig import getLogger
 from fastapi import APIRouter, Depends, HTTPException, status
 from app.domain.dtos.ApiResponseDto import apiResponseDto
@@ -9,7 +10,7 @@ from app.infrastructure.db.connection import getDb
 from sqlalchemy.orm import Session
 from typing import List
 
-router = APIRouter(prefix="/authentication/menu-option", tags=["menu-option"])
+router = APIRouter(prefix="/authentication/menu-option", tags=["menu-option"], dependencies=[Depends(getCurrentPayload)])
 logger = getLogger(__name__)
 
 def getMenuOptionApplication(db: Session = Depends(getDb)) -> IMenuOptionApplication:

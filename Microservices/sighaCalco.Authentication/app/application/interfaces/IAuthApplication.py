@@ -12,5 +12,5 @@ class IAuthApplication(ABC):
         pass
 
     @abstractmethod
-    def getCurrentUser(self, wordpressUserId: int) -> AuthResponseDto:
+    def getCurrentUser(self, wordpressUserId: int, accessToken: str) -> AuthResponseDto:
         pass
