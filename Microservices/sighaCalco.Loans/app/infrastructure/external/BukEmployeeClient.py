@@ -1,11 +1,17 @@
+from app.infrastructure.db.config import settings
 import httpx
-import os
 
 class BukEmployeeClient:
 
     def __init__(self):
-        self.baseUrl = os.getenv("BUK_API_BASE_URL")
-        self.token = os.getenv("BUK_API_TOKEN")
+        self.baseUrl = settings.BUK_API_BASE_URL
+        self.token = settings.BUK_API_TOKEN
+
+        if not self.baseUrl:
+            raise ValueError("La variable BUK_API_BASE_URL no está configurada.")
+
+        if not self.token:
+            raise ValueError("La variable BUK_API_TOKEN no está configurada.")
 
         if not self.baseUrl:
             raise ValueError("La variable BUK_API_BASE_URL no está configurada.")

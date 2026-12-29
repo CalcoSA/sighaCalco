@@ -18,9 +18,9 @@ RUN python -m pip install --upgrade pip \
 
 COPY app ./app
 COPY templates ./templates
-COPY generated ./generated
 
-RUN adduser --disabled-password --gecos "" --uid 1000 appuser \
+RUN mkdir -p /app/generated/sinergy /app/master \
+    && adduser --disabled-password --gecos "" --uid 1000 appuser \
     && chown -R appuser:appuser /app
 
 USER appuser

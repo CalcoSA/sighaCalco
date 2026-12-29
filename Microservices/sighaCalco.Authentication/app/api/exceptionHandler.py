@@ -30,6 +30,7 @@ def registerExceptionHandlers(app: FastAPI) -> None:
 
         return JSONResponse(
             status_code=exc.status_code,
+            headers=exc.headers,
             content=apiResponseDto[dict](
                 isSuccess=False,
                 Message=str(exc.detail),

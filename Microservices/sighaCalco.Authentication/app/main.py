@@ -6,13 +6,11 @@ from app.api.authController import router as authRouter
 from app.api.roleController import router as roleRouter
 from app.api.userController import router as UserRouter
 from fastapi.middleware.cors import CORSMiddleware
+from app.infrastructure.db.config import settings
 from app.infrastructure.db.base import Base
 from fastapi import FastAPI, Request
-from dotenv import load_dotenv
 from time import time
-import os
 
-load_dotenv()
 setupLogging()
 logger = getLogger(__name__)
 
@@ -20,11 +18,9 @@ logger = getLogger(__name__)
 app = FastAPI(title="SighaCalco Authentication API", version="1.0.0")
 
 def getCorsOrigins() -> list[str]:
-    rawOrigins = os.getenv("CORS_ALLOWED_ORIGINS", "")
-
     return [
         origin.strip()
-        for origin in rawOrigins.split(",")
+        for origin in settings.CORS_ALLOWED_ORIGINS.split(",")
         if origin.strip()
     ]
 
@@ -66,7 +62,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-Base.metadata.create_all(bind=engine)
+if settings.APP_ENV in ("local", "development"):
+    Base.metadata.create_all(bind=engine)
 
 app.include_router(menuOptionRouter)
 app.include_router(authRouter)

@@ -2,12 +2,10 @@ from app.infrastructure.logging.loggerConfig import setupLogging, getLogger
 from app.api.exceptionHandler import registerExceptionHandlers
 from app.api.fileController import router as FileRouter
 from fastapi.middleware.cors import CORSMiddleware
+from app.infrastructure.config import settings
 from fastapi import FastAPI, Request
-from dotenv import load_dotenv
 from time import time
-import os
 
-load_dotenv()
 setupLogging()
 logger = getLogger(__name__)
 
@@ -15,11 +13,9 @@ logger = getLogger(__name__)
 app = FastAPI(title="SighaCalco Integration API", version="1.0.0")
 
 def getCorsOrigins() -> list[str]:
-    rawOrigins = os.getenv("CORS_ALLOWED_ORIGINS", "")
-
     return [
         origin.strip()
-        for origin in rawOrigins.split(",")
+        for origin in settings.CORS_ALLOWED_ORIGINS.split(",")
         if origin.strip()
     ]
 
