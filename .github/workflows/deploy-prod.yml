@@ -1,71 +1,133 @@
-name: Deploy Production
+name: Deploy PROD
 
 on:
   push:
     branches:
       - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: sighacalco-prod
+  cancel-in-progress: false
 
 jobs:
-  deploy-prod:
+  deploy:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    env:
+      GCP_PROJECT_ID: calco-sa-508817
+      GCP_ZONE: us-central1-a
+      VM_NAME: calco-administrative
+      VM_USER: calco-sa
+      DEPLOY_PATH: /opt/apps/sighacalco/prod/backend
 
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Authenticate with Google Cloud
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: projects/535758237367/locations/global/workloadIdentityPools/sigocalco-gh/providers/github
+          service_account: sa-calco-administrative@calco-sa-508817.iam.gserviceaccount.com
+
+      - name: Setup Google Cloud SDK
+        uses: google-github-actions/setup-gcloud@v3
+
       - name: Configure SSH
+        env:
+          VM_SSH_KEY: ${{ secrets.VM_SSH_KEY }}
+          VM_HOST_KEY: ${{ secrets.VM_HOST_KEY }}
         run: |
           mkdir -p ~/.ssh
-          echo "${{ secrets.GCP_VM_SSH_KEY }}" > ~/.ssh/id_rsa
-          chmod 600 ~/.ssh/id_rsa
-          ssh-keyscan -p ${{ secrets.GCP_VM_PORT }} ${{ secrets.GCP_VM_HOST }} >> ~/.ssh/known_hosts
+          chmod 700 ~/.ssh
 
-      - name: Prepare env files
+          printf '%s\n' "$VM_SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+
+          printf '%s\n' "$VM_HOST_KEY" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Start IAP tunnel
         run: |
-          echo "${{ secrets.PROD_AUTH_ENV }}" > Microservices/sighaCalco.Authentication/.env.prod
-          echo "${{ secrets.PROD_LOANS_ENV }}" > Microservices/sighaCalco.Loans/.env.prod
-          echo "${{ secrets.PROD_INTEGRATION_ENV }}" > Microservices/sighaCalco.Integration/.env.prod
+          nohup gcloud compute start-iap-tunnel "$VM_NAME" 22 \
+            --project="$GCP_PROJECT_ID" \
+            --zone="$GCP_ZONE" \
+            --local-host-port=localhost:2222 \
+            > /tmp/iap-tunnel.log 2>&1 &
 
-          echo "ONLYOFFICE_JWT_SECRET=${{ secrets.ONLYOFFICE_JWT_SECRET }}" >> Microservices/sighaCalco.Integration/.env.prod
-          echo "ONLYOFFICE_JWT_SECRET=${{ secrets.ONLYOFFICE_JWT_SECRET }}" > Microservices/.env.onlyoffice
-
-      - name: Upload project to VM
-        run: |
-          ssh -p ${{ secrets.GCP_VM_PORT }} ${{ secrets.GCP_VM_USER }}@${{ secrets.GCP_VM_HOST }} "mkdir -p ${{ secrets.PROD_DEPLOY_PATH }}"
-
-          rsync -az --delete \
-            --exclude ".git" \
-            --exclude ".github" \
-            --exclude "**/.venv" \
-            --exclude "**/__pycache__" \
-            --exclude "**/generated/*" \
-            --exclude "Microservices/onlyoffice/data/*" \
-            --exclude "Microservices/onlyoffice/logs/*" \
-            --exclude "Microservices/onlyoffice/lib/*" \
-            -e "ssh -p ${{ secrets.GCP_VM_PORT }}" \
-            ./ ${{ secrets.GCP_VM_USER }}@${{ secrets.GCP_VM_HOST }}:${{ secrets.PROD_DEPLOY_PATH }}/
-
-      - name: Deploy Production containers
-        run: |
-          ssh -p ${{ secrets.GCP_VM_PORT }} ${{ secrets.GCP_VM_USER }}@${{ secrets.GCP_VM_HOST }} << 'EOF'
-            set -e
-
-            cd ${{ secrets.PROD_DEPLOY_PATH }}/Microservices
-
-            mkdir -p sighaCalco.Integration/generated
-            chmod -R 777 sighaCalco.Integration/generated || true
-
-            if docker compose version >/dev/null 2>&1; then
-              COMPOSE="docker compose"
-            elif command -v docker-compose >/dev/null 2>&1; then
-              COMPOSE="docker-compose"
-            else
-              echo "Docker Compose no está disponible en la VM."
-              exit 1
+          for i in $(seq 1 30); do
+            if nc -z localhost 2222; then
+              exit 0
             fi
+            sleep 2
+          done
 
-            $COMPOSE -f docker-compose.prod.yml down
-            $COMPOSE -f docker-compose.prod.yml up -d --build
+          cat /tmp/iap-tunnel.log
+          exit 1
 
-            docker image prune -f
-          EOF
+      - name: Verify SSH connection
+        run: |
+          ssh -p 2222 \
+            -i ~/.ssh/id_ed25519 \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            "$VM_USER@localhost" \
+            "whoami && hostname && docker compose version"
+
+      - name: Synchronize backend
+        run: |
+          rsync -az --delete \
+            --exclude='.git/' \
+            --exclude='.github/' \
+            --exclude='.env*' \
+            --exclude='.venv/' \
+            --exclude='venv/' \
+            --exclude='__pycache__/' \
+            --exclude='*.pyc' \
+            --exclude='generated/' \
+            --exclude='master/' \
+            --exclude='onlyoffice/data/' \
+            --exclude='onlyoffice/logs/' \
+            --exclude='onlyoffice/lib/' \
+            --exclude='gha-creds-*.json' \
+            -e "ssh -p 2222 -i ~/.ssh/id_ed25519 -o BatchMode=yes -o StrictHostKeyChecking=yes" \
+            Microservices/ \
+            "$VM_USER@localhost:$DEPLOY_PATH/Microservices/"
+
+      - name: Deploy PROD containers
+        run: |
+          ssh -p 2222 \
+            -i ~/.ssh/id_ed25519 \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            "$VM_USER@localhost" \
+            "set -e
+             cd $DEPLOY_PATH/Microservices
+             docker compose -f docker-compose.prod.yml config --quiet
+             docker compose -f docker-compose.prod.yml up -d --build --wait --wait-timeout 300
+             docker compose -f docker-compose.prod.yml ps"
+
+      - name: Verify PROD APIs
+        run: |
+          ssh -p 2222 \
+            -i ~/.ssh/id_ed25519 \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            "$VM_USER@localhost" \
+            "set -e
+             curl -fsS --retry 10 --retry-delay 5 --retry-all-errors http://127.0.0.1:8201/
+             curl -fsS --retry 10 --retry-delay 5 --retry-all-errors http://127.0.0.1:8202/
+             curl -fsS --retry 10 --retry-delay 5 --retry-all-errors http://127.0.0.1:8203/
+             curl -fsS --retry 20 --retry-delay 10 --retry-all-errors http://127.0.0.1:8204/healthcheck | grep -qx true"
+
+      - name: Cleanup SSH credentials
+        if: always()
+        run: |
+          rm -f ~/.ssh/id_ed25519

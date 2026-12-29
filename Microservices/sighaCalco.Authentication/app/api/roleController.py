@@ -3,6 +3,7 @@ from app.infrastructure.repositories.MenuOptionRepository import MenuOptionRepos
 from app.infrastructure.repositories.RoleRepository import RoleRepository
 from app.application.interfaces.IRoleApplication import IRoleApplication
 from app.application.services.RoleApplication import RoleApplication
+from app.api.dependencies.authDependency import getCurrentPayload
 from app.domain.dtos.MenuOptionDto import MenuOptionResponseDto
 from fastapi import APIRouter, Depends, HTTPException, status
 from app.infrastructure.logging.loggerConfig import getLogger
@@ -11,7 +12,7 @@ from app.infrastructure.db.connection import getDb
 from sqlalchemy.orm import Session
 from typing import List
 
-router = APIRouter(prefix="/authentication/role", tags=["role"])
+router = APIRouter(prefix="/authentication/role", tags=["role"], dependencies=[Depends(getCurrentPayload)])
 logger = getLogger(__name__)
 
 def getRoleApplication(db: Session = Depends(getDb)) -> IRoleApplication:

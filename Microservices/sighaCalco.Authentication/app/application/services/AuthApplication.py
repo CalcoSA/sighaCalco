@@ -1,6 +1,6 @@
-
 from app.application.services.WordpressPasswordApplication import WordpressPasswordApplication
 from app.infrastructure.repositories.WordpressUserRepository import WordpressUserRepository
+from app.application.interfaces.ISessionApplication import ISessionApplication
 from app.domain.dtos.AuthDto import LoginDto, AuthResponseDto, AuthUserDto
 from app.infrastructure.repositories.RoleRepository import RoleRepository
 from app.application.interfaces.IAuthApplication import IAuthApplication
@@ -13,15 +13,22 @@ import time
 
 class AuthApplication(IAuthApplication):
 
-    def __init__(self, userRepository: IUserRepository, wordpressUserRepository: WordpressUserRepository, wordpressPassword: WordpressPasswordApplication, roleRepository: RoleRepository):
+    def __init__(
+        self,
+        userRepository: IUserRepository,
+        wordpressUserRepository: WordpressUserRepository,
+        wordpressPassword: WordpressPasswordApplication,
+        roleRepository: RoleRepository,
+        sessionApplication: ISessionApplication
+    ):
         self.userRepository = userRepository
         self.wordpressUserRepository = wordpressUserRepository
         self.wordpressPassword = wordpressPassword
         self.roleRepository = roleRepository
+        self.sessionApplication = sessionApplication
 
     def login(self, loginData: LoginDto) -> AuthResponseDto:
         username = loginData.username.strip()
-
         wordpressUser = self.wordpressUserRepository.getByLoginOrEmail(username)
 
         if not wordpressUser:
@@ -44,15 +51,15 @@ class AuthApplication(IAuthApplication):
 
         return self._authorizeAndBuildAuthResponse(wordpressUser)
 
-    def getCurrentUser(self, wordpressUserId: int) -> AuthResponseDto:
+    def getCurrentUser(self, wordpressUserId: int, accessToken: str) -> AuthResponseDto:
         wordpressUser = self.wordpressUserRepository.getById(wordpressUserId)
 
         if not wordpressUser:
             raise PermissionError("Usuario de WordPress no encontrado.")
 
-        return self._authorizeAndBuildAuthResponse(wordpressUser)
+        return self._authorizeAndBuildAuthResponse(wordpressUser, accessToken=accessToken)
 
-    def _authorizeAndBuildAuthResponse(self, wordpressUser: dict) -> AuthResponseDto:
+    def _authorizeAndBuildAuthResponse(self, wordpressUser: dict, accessToken: str | None = None) -> AuthResponseDto:
         user = self.userRepository.getByWordpressUserId(wordpressUser["wordpressUserId"])
 
         if not user:
@@ -68,16 +75,23 @@ class AuthApplication(IAuthApplication):
 
         menuOptions = self.userRepository.getMenuOptionsByUser(user.IdUser)
 
-        tokenPayload = {
-            "sub": str(wordpressUser["wordpressUserId"]),
-            "wordpressUserId": wordpressUser["wordpressUserId"],
-            "userLogin": wordpressUser["wordpressUserLogin"],
-            "IdUser": user.IdUser,
-            "roleIds": [role.IdRole for role in roles],
-            "roles": [role.nameRole for role in roles]
-        }
+        if accessToken is None:
 
-        accessToken = JwtApplication.createToken(tokenPayload)
+            expiresAt = JwtApplication.getExpiration()
+
+            session = self.sessionApplication.create(IdUser=user.IdUser, expiresAt=expiresAt)
+
+            tokenPayload = {
+                "sub": str(wordpressUser["wordpressUserId"]),
+                "wordpressUserId": wordpressUser["wordpressUserId"],
+                "userLogin": wordpressUser["wordpressUserLogin"],
+                "IdUser": user.IdUser,
+                "roleIds": [role.IdRole for role in roles],
+                "roles": [role.nameRole for role in roles],
+                "sid": session.IdSession
+            }
+
+            accessToken = JwtApplication.createToken(tokenPayload, expiresAt)
 
         return AuthResponseDto(
             accessToken=accessToken,
@@ -103,11 +117,7 @@ class AuthApplication(IAuthApplication):
 
         message = f"{userLogin}.{ts}".encode("utf-8")
 
-        expectedSignature = hmac.new(
-            settings.INTRANET_SSO_SECRET.encode("utf-8"),
-            message,
-            hashlib.sha256
-        ).hexdigest()
+        expectedSignature = hmac.new(settings.INTRANET_SSO_SECRET.encode("utf-8"), message, hashlib.sha256).hexdigest()
 
         if not hmac.compare_digest(expectedSignature, sig):
             raise PermissionError("La firma de intranet no es válida.")

@@ -6,6 +6,7 @@ from app.infrastructure.repositories.RoleRepository import RoleRepository
 from app.infrastructure.db.wordpressConnection import getWordpressDb
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from app.application.services.UserApplication import UserApplication
+from app.api.dependencies.authDependency import getCurrentPayload
 from app.infrastructure.logging.loggerConfig import getLogger
 from app.domain.dtos.WordpressUserDto import WordpressUserDto
 from app.domain.dtos.ApiResponseDto import apiResponseDto
@@ -13,7 +14,7 @@ from app.infrastructure.db.connection import getDb
 from sqlalchemy.orm import Session
 from typing import List
 
-router = APIRouter(prefix="/authentication/user", tags=["user"])
+router = APIRouter(prefix="/authentication/user", tags=["user"], dependencies=[Depends(getCurrentPayload)])
 logger = getLogger(__name__)
 
 def getUserApplication(db: Session = Depends(getDb), wpDb: Session = Depends(getWordpressDb)) -> IUserApplication:

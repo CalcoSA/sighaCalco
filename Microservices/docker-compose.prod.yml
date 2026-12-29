@@ -6,10 +6,11 @@ services:
     build:
       context: ./sighaCalco.Authentication
       dockerfile: Dockerfile
-    env_file:
-      - ./sighaCalco.Authentication/.env.prod
+    environment:
+      APP_ENV: production
+      GCP_PROJECT_ID: calco-sa-508817
     ports:
-      - "8201:8000"
+      - "127.0.0.1:8201:8000"
     restart: unless-stopped
 
   loans:
@@ -17,10 +18,11 @@ services:
     build:
       context: ./sighaCalco.Loans
       dockerfile: Dockerfile
-    env_file:
-      - ./sighaCalco.Loans/.env.prod
+    environment:
+      APP_ENV: production
+      GCP_PROJECT_ID: calco-sa-508817
     ports:
-      - "8202:8000"
+      - "127.0.0.1:8202:8000"
     restart: unless-stopped
 
   integration:
@@ -28,10 +30,35 @@ services:
     build:
       context: ./sighaCalco.Integration
       dockerfile: Dockerfile
-    env_file:
-      - ./sighaCalco.Integration/.env.prod
+    environment:
+      APP_ENV: production
+      GCP_PROJECT_ID: calco-sa-508817
     ports:
-      - "8203:8000"
+      - "127.0.0.1:8203:8000"
     volumes:
-      - ./sighaCalco.Integration/generated:/app/generated
+      - integration_generated:/app/generated
+      - integration_master:/app/master
     restart: unless-stopped
+
+  onlyoffice:
+    container_name: sighacalco_prod_onlyoffice
+    build:
+      context: ./onlyoffice
+      dockerfile: Dockerfile
+    environment:
+      APP_ENV: production
+      GCP_PROJECT_ID: calco-sa-508817
+    ports:
+      - "127.0.0.1:8204:80"
+    volumes:
+      - onlyoffice_logs:/var/log/onlyoffice
+      - onlyoffice_data:/var/www/onlyoffice/Data
+      - onlyoffice_lib:/var/lib/onlyoffice
+    restart: unless-stopped
+
+volumes:
+  integration_generated:
+  integration_master:
+  onlyoffice_logs:
+  onlyoffice_data:
+  onlyoffice_lib:

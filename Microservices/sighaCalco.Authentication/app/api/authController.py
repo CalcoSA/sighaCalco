@@ -1,35 +1,41 @@
+from app.api.dependencies.authDependency import getCurrentPayload, getTokenPayload, getAccessToken
 from app.application.services.WordpressPasswordApplication import WordpressPasswordApplication
 from app.infrastructure.repositories.WordpressUserRepository import WordpressUserRepository
+from app.application.interfaces.ISessionApplication import ISessionApplication
 from app.infrastructure.repositories.UserRepository import UserRepository
 from app.infrastructure.repositories.RoleRepository import RoleRepository
 from app.application.interfaces.IAuthApplication import IAuthApplication
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from app.api.dependencies.sessionDependency import getSessionApplication
 from app.application.services.AuthApplication import AuthApplication
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from app.infrastructure.db.wordpressConnection import getWordpressDb
-from app.application.services.JwtApplication import JwtApplication
 from app.domain.dtos.AuthDto import LoginDto, AuthResponseDto
 from app.domain.dtos.ApiResponseDto import apiResponseDto
 from app.infrastructure.db.connection import getDb
+from app.infrastructure.db.config import settings
 from sqlalchemy.orm import Session
 import logging
-import jwt
 import os
 
 router = APIRouter(prefix="/authentication/auth", tags=["auth"])
-security = HTTPBearer()
 
 logger = logging.getLogger(__name__)
 
-APP_ENV = os.getenv("APP_ENV", "production")
+APP_ENV = settings.APP_ENV
 
-def getAuthApplication(db: Session = Depends(getDb), wpDb: Session = Depends(getWordpressDb)) -> IAuthApplication:
+def getAuthApplication(db: Session = Depends(getDb), wpDb: Session = Depends(getWordpressDb), sessionApplication: ISessionApplication = Depends(getSessionApplication)) -> IAuthApplication:
     userRepository = UserRepository(db)
     wordpressUserRepository = WordpressUserRepository(wpDb)
     wordpressPassword = WordpressPasswordApplication()
     roleRepository = RoleRepository(db)
 
-    return AuthApplication(userRepository, wordpressUserRepository, wordpressPassword, roleRepository)
+    return AuthApplication(
+        userRepository,
+        wordpressUserRepository,
+        wordpressPassword,
+        roleRepository,
+        sessionApplication
+    )
 
 def getSafeLoginUser(loginData: LoginDto) -> str:
     return (
@@ -38,16 +44,6 @@ def getSafeLoginUser(loginData: LoginDto) -> str:
         or getattr(loginData, "user", None)
         or "N/A"
     )
-
-def getCurrentPayload(credentials: HTTPAuthorizationCredentials = Depends(security)) -> dict:
-    try:
-        return JwtApplication.decodeToken(credentials.credentials)
-    
-    except jwt.ExpiredSignatureError:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="La sesión expiró.")
-    
-    except jwt.InvalidTokenError:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token inválido.")
 
 @router.post("/login", response_model=apiResponseDto[AuthResponseDto])
 def login(loginData: LoginDto, service: IAuthApplication = Depends(getAuthApplication)):
@@ -97,7 +93,7 @@ def intranetAccess(userLogin: str = Query(...), ts: int = Query(...), sig: str =
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=detail)
 
 @router.get("/me", response_model=apiResponseDto[AuthResponseDto])
-def me(payload: dict = Depends(getCurrentPayload), service: IAuthApplication = Depends(getAuthApplication)):
+def me(payload: dict = Depends(getCurrentPayload), accessToken: str = Depends(getAccessToken), service: IAuthApplication = Depends(getAuthApplication)):
     try:
         wordpressUserId = payload.get("wordpressUserId")
 
@@ -105,7 +101,8 @@ def me(payload: dict = Depends(getCurrentPayload), service: IAuthApplication = D
             raise PermissionError("Token inválido. No contiene usuario de WordPress.")
 
         logger.info("Consultando usuario autenticado | wordpressUserId=%s", wordpressUserId)
-        data = service.getCurrentUser(wordpressUserId)
+        data = service.getCurrentUser(wordpressUserId, accessToken)
+
         return apiResponseDto(isSuccess=True, Message="Usuario autenticado obtenido correctamente.", result=data)
 
     except PermissionError as e:
@@ -115,3 +112,36 @@ def me(payload: dict = Depends(getCurrentPayload), service: IAuthApplication = D
     except Exception:
         logger.exception("Error al obtener el usuario autenticado")
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Error al obtener el usuario autenticado.")
+
+@router.post("/activity", response_model=apiResponseDto[bool])
+def activity(payload: dict = Depends(getTokenPayload), sessionApplication: ISessionApplication = Depends(getSessionApplication)):
+    try:
+        sessionApplication.activity(IdSession=payload["sid"], IdUser=payload["IdUser"])
+
+        return apiResponseDto(isSuccess=True, Message="Actividad registrada correctamente.", result=True)
+
+    except PermissionError as e:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(e), headers={"WWW-Authenticate": "Bearer"})
+
+    except Exception:
+        logger.exception("Error al registrar actividad de la sesión")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Error al registrar la actividad.")
+
+@router.post("/logout", response_model=apiResponseDto[bool])
+def logout(payload: dict = Depends(getTokenPayload), sessionApplication: ISessionApplication = Depends(getSessionApplication)):
+    try:
+        sessionApplication.logout(IdSession=payload["sid"], IdUser=payload["IdUser"])
+
+        logger.info("Sesión cerrada correctamente | IdUser=%s", payload["IdUser"])
+        return apiResponseDto(isSuccess=True, Message="Sesión cerrada correctamente.", result=True)
+
+    except PermissionError as e:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(e), headers={"WWW-Authenticate": "Bearer"})
+
+    except Exception:
+        logger.exception("Error al cerrar la sesión")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Error al cerrar la sesión.")
+
+@router.get("/session/validate", response_model=apiResponseDto[bool])
+def validateSession(payload: dict = Depends(getCurrentPayload)):
+    return apiResponseDto(isSuccess=True, Message="Sesión válida.", result=True)
