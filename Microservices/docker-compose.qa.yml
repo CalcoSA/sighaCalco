@@ -1,0 +1,64 @@
+name: sighacalco-qa
+
+services:
+  authentication:
+    container_name: sighacalco_qa_authentication
+    build:
+      context: ./sighaCalco.Authentication
+      dockerfile: Dockerfile
+    environment:
+      APP_ENV: qa
+      GCP_PROJECT_ID: calco-sa-508817
+    ports:
+      - "127.0.0.1:8101:8000"
+    restart: unless-stopped
+
+  loans:
+    container_name: sighacalco_qa_loans
+    build:
+      context: ./sighaCalco.Loans
+      dockerfile: Dockerfile
+    environment:
+      APP_ENV: qa
+      GCP_PROJECT_ID: calco-sa-508817
+    ports:
+      - "127.0.0.1:8102:8000"
+    restart: unless-stopped
+
+  integration:
+    container_name: sighacalco_qa_integration
+    build:
+      context: ./sighaCalco.Integration
+      dockerfile: Dockerfile
+    environment:
+      APP_ENV: qa
+      GCP_PROJECT_ID: calco-sa-508817
+    ports:
+      - "127.0.0.1:8103:8000"
+    volumes:
+      - integration_generated:/app/generated
+      - integration_master:/app/master
+    restart: unless-stopped
+
+  onlyoffice:
+    container_name: sighacalco_qa_onlyoffice
+    build:
+      context: ./onlyoffice
+      dockerfile: Dockerfile
+    environment:
+      APP_ENV: qa
+      GCP_PROJECT_ID: calco-sa-508817
+    ports:
+      - "127.0.0.1:8104:80"
+    volumes:
+      - onlyoffice_logs:/var/log/onlyoffice
+      - onlyoffice_data:/var/www/onlyoffice/Data
+      - onlyoffice_lib:/var/lib/onlyoffice
+    restart: unless-stopped
+
+volumes:
+  integration_generated:
+  integration_master:
+  onlyoffice_logs:
+  onlyoffice_data:
+  onlyoffice_lib:

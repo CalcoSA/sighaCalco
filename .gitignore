@@ -1,0 +1,46 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# OnlyOffice local data
+onlyoffice/logs/
+onlyoffice/data/
+onlyoffice/lib/
+Microservices/onlyoffice/logs/
+Microservices/onlyoffice/data/
+Microservices/onlyoffice/lib/
+
+# Logs
+*.log
+logs/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/settings.json
+
+# Node / frontend if exists
+node_modules/
+dist/
+build/
+
+# Integration persistent data
+sighaCalco.Integration/generated/
+sighaCalco.Integration/master/
+Microservices/sighaCalco.Integration/generated/
+Microservices/sighaCalco.Integration/master/

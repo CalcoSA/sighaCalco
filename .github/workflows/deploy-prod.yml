@@ -1,0 +1,133 @@
+name: Deploy PROD
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: sighacalco-prod
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    env:
+      GCP_PROJECT_ID: calco-sa-508817
+      GCP_ZONE: us-central1-a
+      VM_NAME: calco-administrative
+      VM_USER: calco-sa
+      DEPLOY_PATH: /opt/apps/sighacalco/prod/backend
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Authenticate with Google Cloud
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: projects/535758237367/locations/global/workloadIdentityPools/sigocalco-gh/providers/github
+          service_account: sa-calco-administrative@calco-sa-508817.iam.gserviceaccount.com
+
+      - name: Setup Google Cloud SDK
+        uses: google-github-actions/setup-gcloud@v3
+
+      - name: Configure SSH
+        env:
+          VM_SSH_KEY: ${{ secrets.VM_SSH_KEY }}
+          VM_HOST_KEY: ${{ secrets.VM_HOST_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+
+          printf '%s\n' "$VM_SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+
+          printf '%s\n' "$VM_HOST_KEY" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Start IAP tunnel
+        run: |
+          nohup gcloud compute start-iap-tunnel "$VM_NAME" 22 \
+            --project="$GCP_PROJECT_ID" \
+            --zone="$GCP_ZONE" \
+            --local-host-port=localhost:2222 \
+            > /tmp/iap-tunnel.log 2>&1 &
+
+          for i in $(seq 1 30); do
+            if nc -z localhost 2222; then
+              exit 0
+            fi
+            sleep 2
+          done
+
+          cat /tmp/iap-tunnel.log
+          exit 1
+
+      - name: Verify SSH connection
+        run: |
+          ssh -p 2222 \
+            -i ~/.ssh/id_ed25519 \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            "$VM_USER@localhost" \
+            "whoami && hostname && docker compose version"
+
+      - name: Synchronize backend
+        run: |
+          rsync -az --delete \
+            --exclude='.git/' \
+            --exclude='.github/' \
+            --exclude='.env*' \
+            --exclude='.venv/' \
+            --exclude='venv/' \
+            --exclude='__pycache__/' \
+            --exclude='*.pyc' \
+            --exclude='generated/' \
+            --exclude='master/' \
+            --exclude='onlyoffice/data/' \
+            --exclude='onlyoffice/logs/' \
+            --exclude='onlyoffice/lib/' \
+            --exclude='gha-creds-*.json' \
+            -e "ssh -p 2222 -i ~/.ssh/id_ed25519 -o BatchMode=yes -o StrictHostKeyChecking=yes" \
+            Microservices/ \
+            "$VM_USER@localhost:$DEPLOY_PATH/Microservices/"
+
+      - name: Deploy PROD containers
+        run: |
+          ssh -p 2222 \
+            -i ~/.ssh/id_ed25519 \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            "$VM_USER@localhost" \
+            "set -e
+             cd $DEPLOY_PATH/Microservices
+             docker compose -f docker-compose.prod.yml config --quiet
+             docker compose -f docker-compose.prod.yml up -d --build --wait --wait-timeout 300
+             docker compose -f docker-compose.prod.yml ps"
+
+      - name: Verify PROD APIs
+        run: |
+          ssh -p 2222 \
+            -i ~/.ssh/id_ed25519 \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            "$VM_USER@localhost" \
+            "set -e
+             curl -fsS --retry 10 --retry-delay 5 --retry-all-errors http://127.0.0.1:8201/
+             curl -fsS --retry 10 --retry-delay 5 --retry-all-errors http://127.0.0.1:8202/
+             curl -fsS --retry 10 --retry-delay 5 --retry-all-errors http://127.0.0.1:8203/
+             curl -fsS --retry 20 --retry-delay 10 --retry-all-errors http://127.0.0.1:8204/healthcheck | grep -qx true"
+
+      - name: Cleanup SSH credentials
+        if: always()
+        run: |
+          rm -f ~/.ssh/id_ed25519
